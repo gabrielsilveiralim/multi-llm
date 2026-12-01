@@ -1,10 +1,11 @@
-﻿from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand
 from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.live import Live
 from rich.markdown import Markdown
 from chatbot.services.llm import LLMService
+from chatbot.providers.registry import ProviderRegistry
 
 console = Console()
 
@@ -15,23 +16,37 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument(
             "--provider",
-            choices=["gemini", "groq"],
+            choices=[
+                provider.id
+                for provider in ProviderRegistry.all()
+            ],
             default=None,
         )
 
     def select_provider(self):
-        console.print("\n[1] Google Gemini")
-        console.print("[2] Groq")
+        providers = ProviderRegistry.available()
 
-        choice = Prompt.ask("\nSelect provider",
-            choices=["1", "2"],
+        if not providers:
+            raise ValueError("No providers configured.")
+
+        console.print("\n[bold]Available providers[/bold]\n")
+
+        for index, provider in enumerate(providers, start=1):
+            console.print(
+                f"[{index}] {provider.name} "
+                f"[dim]({provider.model})[/dim]"
+            )
+
+        choice = Prompt.ask(
+            "\nSelect provider",
+            choices=[
+                str(index)
+                for index in range(1, len(providers) + 1)
+            ],
             default="1",
         )
 
-        return {
-            "1": "gemini",
-            "2": "groq",
-        }[choice]
+        return providers[int(choice) - 1].id
 
     def handle(self, *args, **options):
         console.clear()
@@ -44,9 +59,8 @@ class Command(BaseCommand):
             )
         )
 
-        provider = options["provider"] or self.select_provider()
-
         try:
+            provider = options["provider"] or self.select_provider()
             service = LLMService(provider)
         except ValueError as error:
             console.print(f"[red]{error}[/red]")
